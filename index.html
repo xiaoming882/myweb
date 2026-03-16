@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>FlowMap</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+<style>
+
+html,body{
+margin:0;
+height:100%;
+font-family:sans-serif;
+overflow:hidden;
+}
+
+#map{
+height:100%;
+}
+
+/* 液体玻璃 */
+.glass{
+background:rgba(255,255,255,0.08);
+backdrop-filter:blur(25px) saturate(180%);
+border-radius:20px;
+border:1px solid rgba(255,255,255,0.18);
+box-shadow:0 10px 40px rgba(0,0,0,0.35);
+}
+
+/* 搜索栏 */
+.bottomBar{
+position:absolute;
+bottom:20px;
+left:10px;
+right:10px;
+display:flex;
+gap:10px;
+padding:10px;
+z-index:1000;
+}
+
+.bottomBar input{
+flex:1;
+border:none;
+padding:12px;
+border-radius:12px;
+font-size:16px;
+background:transparent;
+color:white;
+outline:none;
+}
+
+.bottomBar button{
+border:none;
+padding:10px 14px;
+border-radius:12px;
+font-size:16px;
+background:rgba(255,255,255,0.2);
+color:white;
+}
+
+/* 历史搜索 */
+.historyBox{
+position:absolute;
+bottom:80px;
+left:10px;
+right:10px;
+padding:10px;
+display:none;
+z-index:1000;
+color:white;
+}
+
+.historyItem{
+padding:8px;
+border-bottom:1px solid rgba(255,255,255,0.2);
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+
+.historyItem:last-child{
+border:none;
+}
+
+.deleteBtn{
+color:#ff6b6b;
+font-size:14px;
+cursor:pointer;
+}
+
+/* 定位按钮 */
+.locBtn{
+position:absolute;
+right:15px;
+top:15px;
+padding:12px;
+font-size:18px;
+z-index:1000;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div id="map"></div>
+
+<button class="locBtn glass" onclick="locate()">📍</button>
+
+<div id="historyBox" class="glass historyBox"></div>
+
+<div class="bottomBar glass">
+
+<input id="search" placeholder="🔍 搜索地点">
+
+<button onclick="searchPlace()">搜索</button>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+// 创建地图
+var map=L.map('map',{zoomControl:false}).setView([20,0],2);
+
+// 地图
+L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png',{
+maxZoom:19
+}).addTo(map);
+
+// 当前定位
+var currentLat=null;
+var currentLon=null;
+
+// 搜索
+function searchPlace(){
+
+var text=document.getElementById("search").value.trim();
+if(!text) return;
+
+saveHistory(text);
+
+fetch("https://nominatim.openstreetmap.org/search?format=json&accept-language=zh&q="+encodeURIComponent(text))
+.then(r=>r.json())
+.then(data=>{
+
+if(data.length){
+
+var lat=data[0].lat;
+var lon=data[0].lon;
+
+map.setView([lat,lon],13);
+
+var html=`
+<b>${text}</b><br><br>
+<button onclick="startNav(${lat},${lon})">🧭 导航到这里</button>
+`;
+
+L.marker([lat,lon]).addTo(map)
+.bindPopup(html)
+.openPopup();
+
+}
+
+});
+
+document.getElementById("historyBox").style.display="none";
+
+}
+
+// 导航
+function startNav(lat,lon){
+
+var 选择=prompt("输入导航地图：\n1 高德地图（推荐）\n2 百度地图\n3 谷歌地图");
+
+if(选择=="1"){
+
+var url="androidamap://route?dlat="+lat+"&dlon="+lon+"&dev=0&t=0";
+window.location.href=url;
+
+}else if(选择=="2"){
+
+var url="baidumap://map/direction?destination="+lat+","+lon+"&mode=driving";
+window.location.href=url;
+
+}else if(选择=="3"){
+
+if(currentLat){
+var url="https://www.google.com/maps/dir/"+currentLat+","+currentLon+"/"+lat+","+lon;
+window.open(url);
+}else{
+alert("请先点击定位按钮");
+}
+
+}
+
+}
+
+// 定位
+function locate(){
+
+if(navigator.geolocation){
+
+navigator.geolocation.getCurrentPosition(function(pos){
+
+currentLat=pos.coords.latitude;
+currentLon=pos.coords.longitude;
+
+map.setView([currentLat,currentLon],14);
+
+L.marker([currentLat,currentLon]).addTo(map)
+.bindPopup("📍 当前位置")
+.openPopup();
+
+});
+
+}
+
+}
+
+// 自动搜索延迟
+let timer;
+
+document.getElementById("search").addEventListener("input",function(){
+
+clearTimeout(timer);
+
+timer=setTimeout(function(){
+
+searchPlace();
+
+},700);
+
+});
+
+// 回车搜索
+document.getElementById("search").addEventListener("keypress",function(e){
+
+if(e.key==="Enter") searchPlace();
+
+});
+
+// 历史
+function getHistory(){
+return JSON.parse(localStorage.getItem("map_history")||"[]");
+}
+
+function saveHistory(text){
+
+let h=getHistory();
+
+if(!h.includes(text)){
+h.unshift(text);
+}
+
+if(h.length>6){
+h=h.slice(0,6);
+}
+
+localStorage.setItem("map_history",JSON.stringify(h));
+
+}
+
+// 删除历史
+function deleteHistory(index){
+
+let h=getHistory();
+
+if(confirm("确定删除 "+h[index]+" 吗？")){
+
+h.splice(index,1);
+
+localStorage.setItem("map_history",JSON.stringify(h));
+
+showHistory();
+
+}
+
+}
+
+// 显示历史
+function showHistory(){
+
+let box=document.getElementById("historyBox");
+let h=getHistory();
+
+if(h.length==0){
+box.style.display="none";
+return;
+}
+
+box.innerHTML="";
+
+h.forEach((item,index)=>{
+
+let div=document.createElement("div");
+div.className="historyItem";
+
+let name=document.createElement("span");
+name.innerText=item;
+
+name.onclick=function(){
+
+document.getElementById("search").value=item;
+searchPlace();
+
+};
+
+let del=document.createElement("span");
+del.className="deleteBtn";
+del.innerText="删除";
+
+del.onclick=function(e){
+
+e.stopPropagation();
+deleteHistory(index);
+
+};
+
+div.appendChild(name);
+div.appendChild(del);
+
+box.appendChild(div);
+
+});
+
+box.style.display="block";
+
+}
+
+document.getElementById("search").addEventListener("focus",showHistory);
+
+map.on("click",function(){
+document.getElementById("historyBox").style.display="none";
+});
+
+</script>
+
+</body>
+</html>
